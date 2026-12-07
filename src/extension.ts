@@ -392,7 +392,7 @@ class ScientificImageEditorProvider
     try {
       const metadata = await dataSource.getMetadata();
       if (typeof metadata.additionalMetadata?.dimensionality === "string" && metadata.additionalMetadata.dimensionality !== "image") {
-        throw new Error("The overlay must be a 2D image or a 3D image stack.");
+        throw new Error("The overlay must be an image or a stack of images.");
       }
       if (!this.#panels.has(webviewPanel)) {
         await dataSource.dispose();

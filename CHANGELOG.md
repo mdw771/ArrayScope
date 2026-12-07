@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0
+
+- Added multidimensional NPY stacks in scalar and RGB/RGBA modes, with support for both C-order and Fortran-order arrays.
+- Added a separate slider for each leading axis. For example, a `4 × 5 × 128 × 128` array has two independent slice sliders.
+- Expanded **Keep dimensions** to open higher-dimensional NPY arrays as scalar stacks and to provide page and row sliders for multipage color TIFFs.
+
 ## 0.4.0
 
 - Added a Tools → Transform submenu with Log, Log10, Exp, Add, Subtract, Multiply, and Divide operations.

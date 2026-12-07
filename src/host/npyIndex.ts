@@ -6,10 +6,7 @@ export function cOrderElementIndex(
 ): number {
   if (shape.length === 0) return 0;
   if (shape.length === 1) return x;
-  const width = shape.at(-1)!;
-  if (shape.length === 2) return y * width + x;
-  if (shape.length === 3) return (sliceIndex * shape[1]! + y) * width + x;
-  throw new Error("Image indexing supports at most three NPY dimensions.");
+  return (sliceIndex * shape.at(-2)! + y) * shape.at(-1)! + x;
 }
 
 export function fortranOrderElementIndex(
@@ -20,32 +17,29 @@ export function fortranOrderElementIndex(
 ): number {
   if (shape.length === 0) return 0;
   if (shape.length === 1) return x;
-  if (shape.length === 2) return y + shape[0]! * x;
-  if (shape.length === 3) return sliceIndex + shape[0]! * (y + shape[1]! * x);
-  throw new Error("Image indexing supports at most three NPY dimensions.");
+  return fortranImageElementIndex(shape, shape.length - 2, sliceIndex, y, x);
 }
 
-/** Leading axes are flattened in logical C order for slice navigation in either storage order. */
 export function channelElementIndex(
   shape: readonly number[], sliceIndex: number, y: number, x: number, channel: number,
   fortranOrder: boolean,
 ): number {
-  const leading = shape.slice(0, -3);
-  const coordinates = new Array<number>(leading.length);
-  for (let axis = leading.length - 1; axis >= 0; axis -= 1) {
-    coordinates[axis] = sliceIndex % leading[axis]!;
-    sliceIndex = Math.floor(sliceIndex / leading[axis]!);
-  }
-  coordinates.push(y, x, channel);
-  let index = 0;
+  const width = shape.at(-2)!;
   if (fortranOrder) {
-    let stride = 1;
-    for (let axis = 0; axis < shape.length; axis += 1) {
-      index += coordinates[axis]! * stride;
-      stride *= shape[axis]!;
-    }
-  } else {
-    for (let axis = 0; axis < shape.length; axis += 1) index = index * shape[axis]! + coordinates[axis]!;
+    return fortranImageElementIndex(shape, shape.length - 3, sliceIndex, y, x + width * channel);
+  }
+  return ((sliceIndex * shape.at(-3)! + y) * width + x) * shape.at(-1)! + channel;
+}
+
+function fortranImageElementIndex(
+  shape: readonly number[], yAxis: number, sliceIndex: number, y: number, columnIndex: number,
+): number {
+  let index = y + shape[yAxis]! * columnIndex;
+  // Decode the logical C-order slice index and fold each coordinate into the Fortran offset.
+  for (let axis = yAxis - 1; axis >= 0; axis -= 1) {
+    const axisSize = shape[axis]!;
+    index = index * axisSize + sliceIndex % axisSize;
+    sliceIndex = Math.floor(sliceIndex / axisSize);
   }
   return index;
 }

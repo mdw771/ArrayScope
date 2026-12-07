@@ -72,15 +72,16 @@ describe("channel interpretation and color data", () => {
   });
 
   it.each([false, true])("flattens leading color axes and downsamples RGBA (%s)", async (fortran) => {
-    const shape = [2, 2, 3, 5, 4];
+    const shape = [2, 3, 3, 5, 4];
     const values = npy(shape, fortran);
     const source = await NpyImageDataSource.create(uri("image.npy"), 1024 * 1024, async () => true);
     sources.push(source);
-    expect(await source.getMetadata()).toMatchObject({ width: 5, height: 3, sliceCount: 4, channelCount: 4 });
-    const tile = await source.getTile({ requestId: 1, generation: 1, sliceIndex: 3, level: 1, x: 0, y: 0, width: 3, height: 2, priority: "visible" });
+    expect(await source.getMetadata()).toMatchObject({ width: 5, height: 3, sliceCount: 6, channelCount: 4 });
+    const tile = await source.getTile({ requestId: 1, generation: 1, sliceIndex: 4, level: 1, x: 0, y: 0, width: 3, height: 2, priority: "visible" });
     const expected = [];
     for (const y of [0, 2]) for (const x of [0, 2, 4]) for (let c = 0; c < 4; c++) {
-      expected.push(values[channelElementIndex(shape, 3, y, x, c, fortran)]);
+      const index = fortran ? 3 + 6 * (y + 3 * (x + 5 * c)) : ((4 * 3 + y) * 5 + x) * 4 + c;
+      expected.push(values[index]);
     }
     expect([...new Uint16Array(tile.data)]).toEqual(expected);
   });
@@ -133,6 +134,37 @@ describe("channel interpretation and color data", () => {
     expect(floats[3]).toBeCloseTo(128 / 255);
     expect([...floats.slice(8, 12)]).toEqual([0, 0, 0, 0]);
     expect(sampleTile(tile, 0, 0).channels).toEqual([128, 0, 0, 128]);
+  });
+});
+
+describe("multidimensional scalar NPY stacks", () => {
+  it.each([false, true])("reads strided tiles from multiple leading axes (Fortran order: %s)", async (fortran) => {
+    const shape = [2, 3, 4, 7];
+    const values = npy(shape, fortran, true);
+    const choose = vi.fn(async () => true);
+    const source = await NpyImageDataSource.create(uri("image.npy"), 1024 * 1024, choose);
+    sources.push(source);
+    expect(choose).not.toHaveBeenCalled();
+    expect(await source.getMetadata()).toMatchObject({ shape, width: 7, height: 4, sliceCount: 6 });
+    const tile = await source.getTile({
+      requestId: 1, generation: 1, sliceIndex: 4, level: 1, x: 1, y: 0, width: 3, height: 2, priority: "visible",
+    });
+    const expected = [0, 2].flatMap((y) => [2, 4, 6].map((x) => {
+      const index = fortran ? 3 + 6 * (y + 4 * x) : (4 * 4 + y) * 7 + x;
+      return values[index];
+    }));
+    expect([...new Uint16Array(tile.data)]).toEqual(expected);
+  });
+
+  it("retains both leading axes when RGBA interpretation is declined", async () => {
+    const shape = [2, 3, 2, 4];
+    const values = npy(shape);
+    const choose = vi.fn(async () => false);
+    const source = await NpyImageDataSource.create(uri("image.npy"), 1024 * 1024, choose);
+    const tile = await overview(source, 4);
+    expect(choose).toHaveBeenCalledWith(shape);
+    expect(await source.getMetadata()).toMatchObject({ shape, width: 4, height: 2, sliceCount: 6, channelCount: undefined });
+    expect([...new Uint16Array(tile.data)]).toEqual(values.slice(32, 40));
   });
 });
 
@@ -203,7 +235,7 @@ describe("TIFF color stacks", () => {
     await expect(source.getOverview(1)).rejects.toThrow("incompatible");
   });
 
-  it("rejects mismatched alpha modes and preserves unsupported dimensions when declined", async () => {
+  it("rejects mismatched alpha modes", async () => {
     files.set("image.tiff", colorStack([
       { channels: 4, values: Array(16).fill(1), alpha: 1 },
       { channels: 4, values: Array(16).fill(2), alpha: 2 },
@@ -211,8 +243,19 @@ describe("TIFF color stacks", () => {
     const source = await TiffImageDataSource.create(uri("image.tiff"), 1024 * 1024);
     sources.push(source);
     await expect(source.getOverview(1)).rejects.toThrow("incompatible");
-    const declined = await TiffImageDataSource.create(uri("image.tiff"), 1024 * 1024, async () => false);
-    sources.push(declined);
-    expect((await declined.getMetadata()).additionalMetadata?.dimensionality).toBe("unsupported-high-dimensional");
+  });
+
+  it("uses page and row as separate leading axes when color interpretation is declined", async () => {
+    const first = Array.from({ length: 12 }, (_, index) => index);
+    const second = first.map((value) => value + 20);
+    files.set("image.tiff", colorStack([
+      { channels: 3, values: first }, { channels: 3, values: second, separate: true },
+    ]));
+    const source = await TiffImageDataSource.create(uri("image.tiff"), 1024 * 1024, async () => false);
+    sources.push(source);
+    expect(await source.getMetadata()).toMatchObject({ shape: [2, 2, 2, 3], width: 3, height: 2, sliceCount: 4 });
+    for (const [slice, expected] of [first.slice(0, 6), first.slice(6), second.slice(0, 6), second.slice(6)].entries()) {
+      expect([...new Uint8Array((await source.getOverview(slice)).data)]).toEqual(expected);
+    }
   });
 });

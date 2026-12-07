@@ -72,7 +72,7 @@ export class TiffImageDataSource extends BaseImageDataSource {
         shape,
         width: scalarColor ? first.samplesPerPixel : first.width,
         height: scalarColor ? first.width : first.height,
-        sliceCount: scalarColor && pageCount === 1 ? first.height : pageCount,
+        sliceCount: scalarColor ? pageCount * first.height : pageCount,
         dtype: first.dtype,
         byteOrder: tiff.littleEndian ? "little" : "big",
         fileSizeBytes: stat.size,
@@ -82,7 +82,7 @@ export class TiffImageDataSource extends BaseImageDataSource {
         alphaMode: channelCount === 4 ? first.alphaMode : undefined,
         additionalMetadata: {
           pageCount,
-          dimensionality: scalarColor && pageCount > 1 ? "unsupported-high-dimensional" : "image",
+          dimensionality: "image",
           bigTiff: tiff.bigTiff,
           tiled: firstImage.isTiled,
           tileWidth: firstImage.getTileWidth(),
@@ -121,10 +121,12 @@ export class TiffImageDataSource extends BaseImageDataSource {
   ): Promise<ArrayBuffer> {
     signal?.throwIfAborted();
     if (this.nativePage.samplesPerPixel > 1 && !this.metadata.channelCount) {
-      // A single [H,W,C] page declined as channels retains the scalar [slice,y,x] interpretation.
-      const image = await this.getCompatibleImage(0, signal);
+      // Each native row of a color page is one scalar slice of shape [width, samples].
+      const pageIndex = Math.floor(sliceIndex / this.nativePage.height);
+      const row = sliceIndex % this.nativePage.height;
+      const image = await this.getCompatibleImage(pageIndex, signal);
       const raster = await image.readRasters({
-        window: [sourceY, sliceIndex, Math.min(this.nativePage.width, sourceY + (outputHeight - 1) * step + 1), sliceIndex + 1],
+        window: [sourceY, row, Math.min(this.nativePage.width, sourceY + (outputHeight - 1) * step + 1), row + 1],
         samples: Array.from({ length: this.nativePage.samplesPerPixel }, (_, channel) => channel),
         width: outputHeight, height: 1, interleave: true, resampleMethod: "nearest", signal,
       });

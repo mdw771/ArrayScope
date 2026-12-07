@@ -30,6 +30,7 @@ export interface ImageMetadata {
   shape: number[];
   width: number;
   height: number;
+  /** The leading axes before y, x, and any color channels, flattened in logical C order. */
   sliceCount: number;
   dtype: NumericDType;
   byteOrder: "little" | "big" | "native";

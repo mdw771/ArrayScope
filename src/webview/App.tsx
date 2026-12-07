@@ -1,3 +1,4 @@
+import type { ImageMetadata } from "../shared/types";
 import { changeSlice } from "./controller";
 import { ImageViewport } from "./ImageViewport";
 import { KeyboardShortcutsWindow } from "./KeyboardShortcutsWindow";
@@ -22,7 +23,7 @@ export function App() {
   );
 }
 
-function Viewer({ metadata }: { metadata: NonNullable<ReturnType<typeof useViewerStore.getState>["metadata"]> }) {
+function Viewer({ metadata }: { metadata: ImageMetadata }) {
   const dimensionality = metadata.additionalMetadata?.dimensionality;
   const scalar = metadata.format === "npy" && dimensionality === "scalar";
   const unsupported = typeof dimensionality === "string" && dimensionality.startsWith("unsupported");
@@ -34,7 +35,7 @@ function Viewer({ metadata }: { metadata: NonNullable<ReturnType<typeof useViewe
           {scalar ? (
             <div className="unsupported-message"><h2>Scalar NPY value</h2><code>{JSON.stringify(metadata.additionalMetadata?.scalarValue)}</code></div>
           ) : unsupported ? (
-            <div className="unsupported-message"><h2>Unsupported dimensionality</h2><p>ArrayScope displays 2D images and 3D stacks, including RGB/RGBA images when interpreted as channels. This array has shape [{metadata.shape.join(", ")}].</p></div>
+            <div className="unsupported-message"><h2>Unsupported dimensionality</h2><p>Image arrays must be non-empty and have at least two dimensions. This array has shape [{metadata.shape.join(", ")}].</p></div>
           ) : (
             <>
               <div className={`canvas-grid ${metadata.isComplex ? "complex" : "scalar"}`}>
@@ -43,7 +44,7 @@ function Viewer({ metadata }: { metadata: NonNullable<ReturnType<typeof useViewe
               <MeasurementBar />
             </>
           )}
-          {metadata.sliceCount > 1 && !unsupported && <StackControls />}
+          {!scalar && !unsupported && <StackControls metadata={metadata} />}
           {!scalar && !unsupported && <OverlayControls />}
           {!scalar && !unsupported && <LineProfileWindow />}
         </section>
@@ -57,15 +58,34 @@ function Startup() {
   return <section className="startup"><div className="large-spinner" /><p>Opening scientific image…</p></section>;
 }
 
-function StackControls() {
+function StackControls({ metadata }: { metadata: ImageMetadata }) {
   const slice = useViewerStore((state) => state.currentSlice);
-  const count = useViewerStore((state) => state.metadata?.sliceCount ?? 1);
+  const axisSizes = metadata.shape.slice(0, metadata.channelCount ? -3 : -2);
+  if (metadata.sliceCount <= 1 && axisSizes.length <= 1) return null;
+  let stride = metadata.sliceCount;
   return (
-    <div className="stack-controls" aria-label="Image stack navigation">
-      <button onClick={() => changeSlice(slice - 1)} disabled={slice === 0} aria-label="Previous slice">◀</button>
-      <input type="range" min={0} max={count - 1} value={slice} onChange={(event) => changeSlice(event.target.valueAsNumber)} aria-label="Current slice" />
-      <label>Slice <input type="number" min={1} max={count} value={slice + 1} onChange={(event) => changeSlice(event.target.valueAsNumber - 1)} /> / {count}</label>
-      <button onClick={() => changeSlice(slice + 1)} disabled={slice + 1 >= count} aria-label="Next slice">▶</button>
+    <div className="stack-controls" role="group" aria-label="Image stack navigation">
+      {axisSizes.map((size, axis) => {
+        stride /= size;
+        const axisStride = stride;
+        const position = Math.floor(slice / axisStride) % size + 1;
+        const singleAxis = axisSizes.length === 1;
+        const label = singleAxis ? "Slice" : `Axis ${axis + 1}`;
+        const movement = singleAxis ? "slice" : `position on axis ${axis + 1}`;
+        const moveTo = (value: number) => {
+          if (!Number.isFinite(value)) return;
+          const nextPosition = Math.max(1, Math.min(size, Math.round(value)));
+          changeSlice(slice + (nextPosition - position) * axisStride);
+        };
+        return (
+          <div className="stack-axis" key={axis}>
+            <button onClick={() => moveTo(position - 1)} disabled={position === 1} aria-label={`Previous ${movement}`}>◀</button>
+            <input type="range" min={1} max={size} value={position} disabled={size === 1} onChange={(event) => moveTo(event.target.valueAsNumber)} aria-label={singleAxis ? "Current slice" : label} />
+            <label>{label} <input type="number" min={1} max={size} value={position} disabled={size === 1} onChange={(event) => moveTo(event.target.valueAsNumber)} /> / {size}</label>
+            <button onClick={() => moveTo(position + 1)} disabled={position === size} aria-label={`Next ${movement}`}>▶</button>
+          </div>
+        );
+      })}
     </div>
   );
 }

@@ -31,21 +31,15 @@ export class NpyImageDataSource extends BaseImageDataSource {
       }
       const channelCount = useChannels ? header.shape.at(-1)! as 3 | 4 : undefined;
       const imageShape = useChannels ? header.shape.slice(0, -1) : header.shape;
-      const dimensionality =
-        header.shape.some((dimension) => dimension === 0)
-          ? "unsupported-empty"
-          : header.shape.length === 0
-          ? "scalar"
-          : header.shape.length === 1
-            ? "unsupported-1d"
-            : useChannels || header.shape.length <= 3
-              ? "image"
-              : "unsupported-high-dimensional";
+      let dimensionality = "image";
+      if (header.shape.some((dimension) => dimension === 0)) dimensionality = "unsupported-empty";
+      else if (header.shape.length === 0) dimensionality = "scalar";
+      else if (header.shape.length === 1) dimensionality = "unsupported-1d";
       const width = imageShape.at(-1) ?? 1;
       const height = imageShape.at(-2) ?? 1;
-      const sliceCount = useChannels
+      const sliceCount = dimensionality === "image"
         ? imageShape.slice(0, -2).reduce((count, dimension) => count * dimension, 1)
-        : header.shape.length === 3 ? header.shape[0]! : 1;
+        : 1;
       const metadata: ImageMetadata = {
         uri: uri.toString(),
         fileName: path.basename(uri.path),
@@ -199,18 +193,13 @@ export class NpyImageDataSource extends BaseImageDataSource {
     signal?: AbortSignal,
   ): Promise<void> {
     const bytes = this.header.bytesPerElement;
-    const slices = this.header.shape.length === 3 ? this.metadata.sliceCount : 1;
-    const yStride = slices;
+    const yStride = this.metadata.sliceCount;
+    const xStride = yStride * this.metadata.height;
+    const firstColumn = fortranOrderElementIndex(this.header.shape, sliceIndex, sourceY, sourceX);
+    const spanElements = (outputHeight - 1) * step * yStride + 1;
     for (let outputX = 0; outputX < outputWidth; outputX += 1) {
       signal?.throwIfAborted();
-      const sourceColumn = sourceX + outputX * step;
-      const firstElement = fortranOrderElementIndex(
-        this.header.shape,
-        sliceIndex,
-        sourceY,
-        sourceColumn,
-      );
-      const spanElements = (outputHeight - 1) * step * yStride + 1;
+      const firstElement = firstColumn + outputX * step * xStride;
       if (spanElements * bytes <= MAX_CONTIGUOUS_READ_BYTES) {
         const column = await this.reader.read(
           this.checkedOffset(firstElement),

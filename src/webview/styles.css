@@ -331,9 +331,11 @@ input, select {
 .profile-right-point { fill: var(--vscode-charts-orange, #d18616); }
 .line-profile-summary { margin-top: -2px; color: var(--vscode-descriptionForeground); text-align: center; font-size: 11px; }
 
-.stack-controls { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-top: 1px solid var(--vscode-panel-border); background: var(--vscode-editorGroupHeader-tabsBackground); }
-.stack-controls > input[type="range"] { flex: 1; }
-.stack-controls input[type="number"] { width: 74px; }
+.stack-controls { display: grid; gap: 6px; max-height: 35vh; overflow: auto; padding: 6px 10px; border-top: 1px solid var(--vscode-panel-border); background: var(--vscode-editorGroupHeader-tabsBackground); }
+.stack-axis { display: flex; align-items: center; gap: 8px; }
+.stack-axis > input[type="range"] { flex: 1; min-width: 0; }
+.stack-axis label { white-space: nowrap; }
+.stack-axis input[type="number"] { width: 74px; }
 
 .side-panels { min-height: 0; overflow-y: auto; border-left: 1px solid var(--vscode-panel-border); background: var(--vscode-sideBar-background); }
 .panel { border-bottom: 1px solid var(--vscode-panel-border); }
